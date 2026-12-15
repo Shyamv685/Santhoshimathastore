@@ -31,13 +31,13 @@ a {
     width: min(1160px,92%);
     margin: auto;
 }
-.topbar {
+/* .topbar {
     background: #061f53;
     margin-top: -30px;
     padding-top: 15px;
     color: #fff;
     font-size: 14px;
-}
+} */
 .topbar .wrap {
     display: flex;
     justify-content: space-between;
@@ -606,13 +606,17 @@ section {
 footer {
     background: #061d4d;
     color: #cbd8ef;
-    padding: 24px 0;
+    padding: 20px 0;
     font-size: 13px;
+}.footer-tagline3{
+
+    font-size: 13px;
+    margin-right: 35px;
 }
 .footer-inner {
     display: flex;
     justify-content: space-between;
-    gap: 15px;
+    gap: 10px;
     flex-wrap: wrap;
 }
 .footer-inner strong {
@@ -621,7 +625,7 @@ footer {
 .float-wa {
     position: fixed;
     right: 20px;
-    bottom: 20px;
+    bottom:70px;
     z-index: 20;
     width: 58px;
     height: 58px;
@@ -756,8 +760,8 @@ footer {
     bottom: 20px;
     z-index: 100;
 
-    width: 65px;
-    height: 65px;
+    width: 60px;
+    height: 60px;
 
     display: grid;
     place-items: center;
@@ -766,7 +770,7 @@ footer {
     background: #20bd65;
     color: #fff;
 
-    font-size: 38px;
+    font-size: 30px;
     text-decoration: none;
 
     border: 3px solid #fff;
@@ -845,7 +849,7 @@ footer {
 /* Back to Top Button */
 #backToTop {
     position: fixed;
-    bottom: 120px;
+    bottom: 110px;
     right: 30px;
     width: 48px;
     height: 48px;
@@ -882,7 +886,77 @@ footer {
     #backToTop {
         width: 42px;
         height: 42px;
-        bottom: 120px;
+        bottom: 110px;
         right: 28px;
     }
+}
+
+
+
+/* Google Review Section */
+.google-review {
+    padding: 65px 20px;
+    background: #f5f8ff;
+    text-align: center;
+}
+
+.review-container {
+    max-width: 500px;
+    margin: auto;
+}
+
+.google-icon {
+    font-size: 50px;
+
+    background: conic-gradient(
+        from -45deg,
+        #4285F4 0deg 90deg,
+        #34A853 90deg 180deg,
+        #FBBC05 180deg 270deg,
+        #EA4335 270deg 360deg
+    );
+
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.google-review h2 {
+    color: #092d72;
+    font-size:25px;
+    margin-bottom: 12px;
+}
+
+.google-review p {
+    color: #555;
+    font-size: 16px;
+    line-height: 1.7;
+}
+
+.review-stars {
+    color: #fbbc04;
+    font-size: 25px;
+    letter-spacing: 5px;
+    margin: 18px 0;
+}
+
+.google-review-btn {
+    display: inline-block;
+    background: #4285F4;
+    color: white;
+    padding: 10px 20px;
+    border-radius: 8px;
+    text-decoration: none;
+    font-weight: bold;
+    transition: 0.3s;
+} 
+
+
+.google-review-btn:hover {
+    background: #1765cc;
+    transform: translateY(-3px);
+}
+.google-review-btn:active {
+    background: #057519;
+   
 }

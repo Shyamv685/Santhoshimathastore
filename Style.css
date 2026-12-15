@@ -649,8 +649,27 @@ footer {
         padding: 55px 0;
     }
     .hero-card {
-        max-width: 540px;
-    }
+        max-width: 340px;
+        margin: -3px ;
+        
+    } 
+
+.hero-contact {
+    align-items: center;
+    margin-top: 15px;
+    margin-left:20px;
+    background: var(--navy);
+    color: #fff;
+    border-radius: 15px;
+    padding: 14px 56px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    width: 280px;
+}
+
+
     .services-grid {
         grid-template-columns: repeat(2,1fr);
     }
@@ -693,7 +712,7 @@ footer {
         letter-spacing: -1.8px;
     }
     .hero-card {
-        padding: 19px;
+        padding:10px;
     }
     .quick-grid {
         gap: 8px;
@@ -923,7 +942,7 @@ footer {
 
 .google-review h2 {
     color: #092d72;
-    font-size:25px;
+    font-size:38px;
     margin-bottom: 12px;
 }
 
@@ -935,7 +954,7 @@ footer {
 
 .review-stars {
     color: #fbbc04;
-    font-size: 25px;
+    font-size: 35px;
     letter-spacing: 5px;
     margin: 18px 0;
 }
@@ -944,7 +963,8 @@ footer {
     display: inline-block;
     background: #4285F4;
     color: white;
-    padding: 10px 20px;
+    padding: 15px 25px;
+    font-size: 18px;
     border-radius: 8px;
     text-decoration: none;
     font-weight: bold;
@@ -959,4 +979,76 @@ footer {
 .google-review-btn:active {
     background: #057519;
    
+}
+
+
+/* Google Maps Section */
+
+.map-section {
+    padding: 70px 0;
+    background: #f5f8fc;
+}
+
+.map-container {
+    width: 100%;
+    overflow: hidden;
+    border-radius: 18px;
+    border: 1px solid #e1e7ef;
+    box-shadow: 0 8px 25px rgba(0,0,0,0.10);
+}
+
+.map-container iframe {
+    display: block;
+    width: 100%;
+    height: 400px;
+    border: 0;
+}
+
+.map-details {
+    margin-top: 20px;
+    padding: 22px;
+    background: #ffffff;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+}
+
+.map-details h3 {
+    color: #092d72;
+    margin: 0 0 8px;
+}
+
+.map-details p {
+    color: #555;
+    margin: 0;
+}
+
+@media (max-width: 600px) {
+    .map-container iframe {
+        height: 300px;
+    }
+
+    .map-details {
+        align-items: stretch;
+    }
+
+    .map-details .btn {
+        justify-content: center;
+        text-align: center;
+        margin-left: 60px;
+    } 
+
+
+    
+.map-details .btn:hover {
+    transform: translateY(-3px);
+}
+.map-details .btn:active {
+    background: #057519;
+   
+}
+
 }

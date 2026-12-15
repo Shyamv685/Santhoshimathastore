@@ -18,10 +18,9 @@
   <div class="topbar">
    <div class="wrap">
     <span>
-     <i class="fa-solid fa-location-dot"
-   style="font-size:20px; color:#ffffff;"></i> Near Rankuda, Lalakamagam, Odisha-761004  &middot; Your Trusted Service Center
+     <i class="fa-solid fa-location-dot" style="font-size:20px; color:#ffffff;"></i> Near Rankuda, Lalakamagam, Odisha-761004  &middot; Your Trusted Service Center
     </span>
-    <a href="tel:7326810362"> <i class="fa-solid fa-phone" style="font-size:20px; color:#ffffff;"></i>  7326810362
+    <a href="tel:7326810362"> <i class="fa-solid fa-phone" style="font-size:20px; color:#ffffff;"></i>7326810362
     </a>
    </div>
   </div>
@@ -700,9 +699,39 @@
    <i class="fa-brands fa-whatsapp" style="font-size:38px; color:#ffffff;"></i>
    </i>
   </a>
+
+
+<!-- Back to Top Button -->
+<button id="backToTop" title="Back to Top" aria-label="Back to Top">
+    <i class="fa-solid fa-arrow-up"></i>
+</button>
+
   <script>
    document.getElementById('year').textContent=new Date().getFullYear();
+
+
+
+   // Back to Top Button
+const backToTop = document.getElementById("backToTop");
+
+window.addEventListener("scroll", function () {
+    if (window.scrollY > 300) {
+        backToTop.classList.add("show");
+    } else {
+        backToTop.classList.remove("show");
+    }
+});
+
+backToTop.addEventListener("click", function () {
+    window.scrollTo({
+        top: 0,
+        behavior: "smooth"
+    });
+});
   </script>
+
+
+
  </body>
 </html>
 

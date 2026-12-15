@@ -207,9 +207,11 @@ h1 span {
     background: #fff;
     border: 1px solid #e4ebf6;
     border-radius: 26px;
-    padding: 28px;
+    padding: 10px;
     box-shadow: 0 22px 65px #173e7b18;
     position: relative;
+    margin:-30px 0px 0px 0px;
+
 }
 .hero-card:before {
     content: "";
@@ -838,5 +840,49 @@ footer {
     .float-wa::before,
     .float-wa::after {
         animation: none;
+    }
+}
+/* Back to Top Button */
+#backToTop {
+    position: fixed;
+    bottom: 120px;
+    right: 30px;
+    width: 48px;
+    height: 48px;
+    background: #092d72;
+    color: #ffffff;
+    border: none;
+    border-radius: 50%;
+    font-size: 20px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(15px);
+    transition: all 0.3s ease;
+    z-index: 9999;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+}
+
+#backToTop.show {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+#backToTop:hover {
+    background: #e63946;
+    transform: translateY(-4px);
+}
+
+/* Mobile responsive */
+@media (max-width: 600px) {
+    #backToTop {
+        width: 42px;
+        height: 42px;
+        bottom: 20px;
+        right: 18px;
     }
 }

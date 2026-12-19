@@ -514,3 +514,61 @@ test('Cloudflare Worker blocks /admin, hardens /smstoreadmin, and enforces login
   const otherIp = await postLogin('198.51.100.7', 'Smstoreadmin', 'StrongPassword!9');
   assert.equal(otherIp.status, 200);
 });
+
+test('Cloudflare Worker auto-initializes missing D1 tables on first login without 500 error', async () => {
+  const db = new DatabaseSync(':memory:');
+  function makeStatement(sql, params = []) {
+    return {
+      bind(...args) {
+        return makeStatement(sql, args);
+      },
+      async first() {
+        return db.prepare(sql).get(...params) ?? null;
+      },
+      async all() {
+        return { results: db.prepare(sql).all(...params) };
+      },
+      async run() {
+        const info = db.prepare(sql).run(...params);
+        return { meta: { changes: Number(info.changes ?? 0) } };
+      },
+    };
+  }
+  const env = {
+    ADMIN_PASSWORD: 'FreshDbPassword!1',
+    DB: {
+      prepare: (sql) => makeStatement(sql),
+      async batch(statements) {
+        db.exec('BEGIN');
+        try {
+          const out = [];
+          for (const s of statements) out.push(await s.run());
+          db.exec('COMMIT');
+          return out;
+        } catch (err) {
+          db.exec('ROLLBACK');
+          throw err;
+        }
+      },
+    },
+    ASSETS: {
+      async fetch() {
+        return new Response('<html>SPA</html>', { status: 200 });
+      },
+    },
+  };
+
+  // Fresh D1 database has NO tables yet — login must auto-initialize and succeed instead of 500
+  const login = await req(env, '/api/admin/login', {
+    method: 'POST',
+    body: { username: 'Smstoreadmin', password: 'FreshDbPassword!1' },
+  });
+  assert.equal(login.status, 200);
+  assert.equal(login.data.ok, true);
+  assert.equal(login.data.username, 'Smstoreadmin');
+  assert.ok(login.data.token);
+
+  const me = await req(env, '/api/admin/me', { token: login.data.token });
+  assert.equal(me.status, 200);
+  assert.equal(me.data.authenticated, true);
+});

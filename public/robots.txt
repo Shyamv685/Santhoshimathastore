@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /smstoreadmin
+Disallow: /admin
+Disallow: /api/

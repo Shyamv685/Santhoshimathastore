@@ -10,15 +10,12 @@ npm install
 npm run build
 ```
 
-## 2. Create the D1 database
+## 2. D1 database configuration
+The D1 binding `DB` is already configured in `wrangler.toml` for database **`santhoshi-matha-store`** (`f07578ad-5b47-4166-b693-daa780340266`).
+
+## 3. Run the database schema (safe / non-destructive)
 ```bash
 npx wrangler login
-npx wrangler d1 create santhoshi-matha-store
-```
-Copy the printed `database_id` into `wrangler.toml` (replacing `REPLACE_WITH_YOUR_D1_DATABASE_ID`).
-
-## 3. Run the database schema
-```bash
 npx wrangler d1 execute santhoshi-matha-store --remote --file=cloudflare/schema.sql
 ```
 

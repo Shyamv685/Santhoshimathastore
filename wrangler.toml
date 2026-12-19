@@ -1,6 +1,6 @@
-name = "santhoshi-matha-store"
+name = "santhoshimathastore"
 main = "cloudflare/worker.js"
-compatibility_date = "2026-06-01"
+compatibility_date = "2026-12-19"
 
 [build]
 command = "npm run build"
@@ -11,11 +11,10 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 
 # Required: Cloudflare D1 Database for stationery products, drafts, history, and admin sessions.
-# Replace database_id with the ID returned by: npx wrangler d1 create santhoshi-matha-store
 [[d1_databases]]
 binding = "DB"
 database_name = "santhoshi-matha-store"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "f07578ad-5b47-4166-b693-daa780340266"
 
 # Optional: Cloudflare R2 Bucket for uploaded product images.
 # Create with: npx wrangler r2 bucket create santhoshi-matha-images

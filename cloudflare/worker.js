@@ -25,6 +25,7 @@ const OTP_RESEND_COOLDOWN_MS = 1000 * 60; // 60 seconds
 const OTP_MAX_ATTEMPTS = 5;
 const PBKDF2_ITERATIONS = 100000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_D1_IMAGE_BYTES = 1200 * 1024; // Keeps base64 safely under D1's 2 MB value limit
 const MAX_PRODUCT_IMAGES = 8;
 const ALLOWED_AVAILABILITY = new Set([
   'Available',
@@ -72,6 +73,25 @@ function hexToBytes(hex) {
     out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
   }
   return out;
+}
+
+function bytesToBase64(bytes) {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(base64) {
+  const binary = atob(String(base64 || ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
 }
 
 function timingSafeEqual(a, b) {
@@ -148,7 +168,11 @@ function parseCookies(header) {
     if (idx === -1) continue;
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    result[key] = decodeURIComponent(val);
+    try {
+      result[key] = decodeURIComponent(val);
+    } catch {
+      result[key] = val;
+    }
   }
   return result;
 }
@@ -567,7 +591,9 @@ async function handleApiRequest(request, env, url) {
     return jsonResponse({
       ok: dbReady,
       mode: 'cloudflare',
-      images: Boolean(env.IMAGES),
+      images: Boolean(env.IMAGES || env.DB),
+      imageStorage: env.IMAGES ? 'r2' : 'd1',
+      workerVersion: '2026-12-19-v3',
     });
   }
 
@@ -584,23 +610,43 @@ async function handleApiRequest(request, env, url) {
     return jsonResponse({ products });
   }
 
-  // Public R2 image serving
+  // Public image serving (prefers R2 when bound, falls back to free D1 product_images table)
   if (pathname.startsWith('/api/images/') && method === 'GET') {
-    if (!env.IMAGES) {
-      return jsonResponse({ error: 'Image storage is not configured' }, 404);
-    }
     const key = pathname.slice('/api/images/'.length);
     if (!/^[a-zA-Z0-9_-]+\.(jpg|png|webp)$/.test(key)) {
       return jsonResponse({ error: 'Invalid image key' }, 400);
     }
-    const object = await env.IMAGES.get(key);
-    if (!object) {
+    if (env.IMAGES) {
+      const object = await env.IMAGES.get(key);
+      if (object) {
+        const ext = key.split('.').pop();
+        const contentType =
+          ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+        return new Response(object.body, {
+          status: 200,
+          headers: {
+            'Content-Type': contentType,
+            'Cache-Control': 'public, max-age=31536000, immutable',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        });
+      }
+    }
+    const row = await env.DB.prepare(
+      'SELECT content_type, data_base64 FROM product_images WHERE key = ?'
+    )
+      .bind(key)
+      .first();
+    if (!row || !row.data_base64) {
       return jsonResponse({ error: 'Image not found' }, 404);
     }
     const ext = key.split('.').pop();
-    const contentType =
+    const fallbackType =
       ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-    return new Response(object.body, {
+    const contentType = ALLOWED_IMAGE_TYPES.has(row.content_type)
+      ? row.content_type
+      : fallbackType;
+    return new Response(base64ToBytes(row.data_base64), {
       status: 200,
       headers: {
         'Content-Type': contentType,
@@ -1006,15 +1052,6 @@ async function handleApiRequest(request, env, url) {
   }
 
   if (pathname === '/api/admin/images' && method === 'POST') {
-    if (!env.IMAGES) {
-      return jsonResponse(
-        {
-          error:
-            'Image uploads require an R2 bucket binding (IMAGES) in Cloudflare.',
-        },
-        503
-      );
-    }
     const formData = await request.formData();
     const file = formData.get('image');
     if (!(file instanceof File)) {
@@ -1036,10 +1073,32 @@ async function handleApiRequest(request, env, url) {
       return jsonResponse({ error: 'Uploaded file is not a valid image' }, 400);
     }
     const key = `${crypto.randomUUID()}.${ext}`;
-    await env.IMAGES.put(key, buffer, {
-      httpMetadata: { contentType: file.type },
-    });
-    return jsonResponse({ image_url: `/api/images/${key}` }, 201);
+    if (env.IMAGES) {
+      await env.IMAGES.put(key, buffer, {
+        httpMetadata: { contentType: file.type },
+      });
+      return jsonResponse({ image_url: `/api/images/${key}`, storage: 'r2' }, 201);
+    }
+    if (bytes.byteLength > MAX_D1_IMAGE_BYTES) {
+      return jsonResponse(
+        {
+          error:
+            'Image is too large for free D1 storage (max 1.2 MB after compression). Please upload a smaller JPG, PNG, or WebP image.',
+        },
+        400
+      );
+    }
+    const dataBase64 = bytesToBase64(bytes);
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      'CREATE TABLE IF NOT EXISTS product_images (key TEXT PRIMARY KEY, content_type TEXT NOT NULL, data_base64 TEXT NOT NULL, size_bytes INTEGER NOT NULL, created_at TEXT NOT NULL)'
+    ).run();
+    await env.DB.prepare(
+      'INSERT INTO product_images (key, content_type, data_base64, size_bytes, created_at) VALUES (?, ?, ?, ?, ?)'
+    )
+      .bind(key, file.type, dataBase64, bytes.byteLength, now)
+      .run();
+    return jsonResponse({ image_url: `/api/images/${key}`, storage: 'd1' }, 201);
   }
 
   if (pathname === '/api/admin/drafts' && method === 'POST') {
@@ -1314,6 +1373,7 @@ const D1_SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', price REAL NOT NULL CHECK (price >= 0), unit TEXT NOT NULL, stock_quantity INTEGER NOT NULL CHECK (stock_quantity >= 0), availability TEXT NOT NULL CHECK (availability IN ('Available', 'Out of Stock', 'Temporarily Unavailable')), image_url TEXT, image_urls_json TEXT NOT NULL DEFAULT '[]', offer_active INTEGER NOT NULL DEFAULT 0, offer_price REAL, offer_label TEXT, offer_ends_at TEXT, published_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS product_drafts (id TEXT PRIMARY KEY, product_id TEXT NOT NULL, operation TEXT NOT NULL CHECK (operation IN ('create', 'update', 'delete')), payload_json TEXT NOT NULL, product_name TEXT NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending', 'published', 'cancelled')))",
   "CREATE TABLE IF NOT EXISTS product_history (id TEXT PRIMARY KEY, product_id TEXT NOT NULL, draft_id TEXT NOT NULL, operation TEXT NOT NULL CHECK (operation IN ('create', 'update', 'delete')), before_json TEXT, after_json TEXT, published_at TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS product_images (key TEXT PRIMARY KEY, content_type TEXT NOT NULL, data_base64 TEXT NOT NULL, size_bytes INTEGER NOT NULL, created_at TEXT NOT NULL)",
   'CREATE INDEX IF NOT EXISTS idx_products_name ON products(name)',
   'CREATE INDEX IF NOT EXISTS idx_drafts_status ON product_drafts(status, created_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_history_published ON product_history(published_at DESC)',
@@ -1351,7 +1411,11 @@ function getSafeApiError(err) {
       error: 'Database error occurred. Please check your D1 database binding and schema.',
     };
   }
-  return { status: 500, error: 'Internal server error' };
+  const errName = String(err?.name || 'Error').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 40) || 'Error';
+  return {
+    status: 500,
+    error: `Internal server error (${errName})`,
+  };
 }
 
 export default {

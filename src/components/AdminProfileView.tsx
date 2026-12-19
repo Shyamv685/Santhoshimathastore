@@ -84,10 +84,6 @@ export const AdminProfileView: React.FC<AdminProfileViewProps> = ({
     e.target.value = '';
     if (!file) return;
     setError('');
-    if (backendMode === 'cloudflare' && !imagesEnabled) {
-      setError('Profile photo uploads require an R2 bucket binding (IMAGES) in Cloudflare.');
-      return;
-    }
     setUploadingPhoto(true);
     try {
       validateImageFile(file);
@@ -112,11 +108,6 @@ export const AdminProfileView: React.FC<AdminProfileViewProps> = ({
   }) => {
     let nextUrl = dataUrl;
     if (backendMode === 'cloudflare') {
-      if (!imagesEnabled) {
-        throw new Error(
-          'Profile photo uploads require an R2 bucket binding (IMAGES) in Cloudflare.'
-        );
-      }
       nextUrl = await uploadProductImageRemote(file);
     }
     setAvatarUrl(nextUrl);

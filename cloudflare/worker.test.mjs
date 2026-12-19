@@ -572,3 +572,54 @@ test('Cloudflare Worker auto-initializes missing D1 tables on first login withou
   assert.equal(me.status, 200);
   assert.equal(me.data.authenticated, true);
 });
+
+test('Cloudflare Worker stores and serves uploaded product images freely in D1 without R2 binding', async () => {
+  const env = makeEnv({ ADMIN_PASSWORD: 'ImageTestPassword!1' });
+
+  const health = await req(env, '/api/health');
+  assert.equal(health.status, 200);
+  assert.equal(health.data.images, true);
+  assert.equal(health.data.imageStorage, 'd1');
+
+  const login = await req(env, '/api/admin/login', {
+    method: 'POST',
+    body: { username: 'Smstoreadmin', password: 'ImageTestPassword!1' },
+  });
+  assert.equal(login.status, 200);
+
+  // Minimal valid 1x1 PNG bytes
+  const pngBytes = Uint8Array.from(
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64'
+    )
+  );
+  const formData = new FormData();
+  formData.append('image', new File([pngBytes], 'sample.png', { type: 'image/png' }));
+
+  const uploadRes = await worker.fetch(
+    new Request('https://store.example.com/api/admin/images', {
+      method: 'POST',
+      headers: {
+        Host: 'store.example.com',
+        Origin: 'https://store.example.com',
+        Authorization: `Bearer ${login.data.token}`,
+      },
+      body: formData,
+    }),
+    env
+  );
+  const uploadData = await uploadRes.json();
+  assert.equal(uploadRes.status, 201);
+  assert.equal(uploadData.storage, 'd1');
+  assert.match(uploadData.image_url, /^\/api\/images\/[a-z0-9-]+\.png$/i);
+
+  const imgRes = await worker.fetch(
+    new Request(`https://store.example.com${uploadData.image_url}`),
+    env
+  );
+  assert.equal(imgRes.status, 200);
+  assert.equal(imgRes.headers.get('Content-Type'), 'image/png');
+  const servedBytes = new Uint8Array(await imgRes.arrayBuffer());
+  assert.deepEqual(servedBytes, pngBytes);
+});

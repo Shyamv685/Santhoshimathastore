@@ -653,13 +653,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     const accepted = files.slice(0, remainingSlots);
     const skippedCount = files.length - accepted.length;
 
-    if (backendMode === 'cloudflare' && !imagesEnabled) {
-      setEditorError(
-        'Product image uploads require an R2 bucket binding (IMAGES) in Cloudflare.'
-      );
-      return;
-    }
-
     setIsBusy(true);
     const uploadedUrls: string[] = [];
     try {
@@ -743,11 +736,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     const idx = editingImageIndex;
     let nextUrl = dataUrl;
     if (backendMode === 'cloudflare') {
-      if (!imagesEnabled) {
-        throw new Error(
-          'Product image uploads require an R2 bucket binding (IMAGES) in Cloudflare.'
-        );
-      }
       nextUrl = await uploadProductImageRemote(file);
     }
     setEditorForm((prev) => {

@@ -6,6 +6,7 @@ import type {
   ProductPayload,
   StationeryStoreState,
 } from './stationeryStore';
+import { optimizeImageFileToDataUrl } from './imageProcessing';
 
 let inMemoryAuthToken: string | null = null;
 
@@ -357,9 +358,22 @@ export async function cancelDraftRemote(
   return parseJsonOrThrow<{ state: StationeryStoreState }>(res);
 }
 
+async function compressImageForUpload(file: File): Promise<File> {
+  if (typeof document === 'undefined' || file.size <= 800 * 1024) {
+    return file;
+  }
+  const dataUrl = await optimizeImageFileToDataUrl(file, 960, 0.8);
+  const res = await fetch(dataUrl);
+  const blob = await res.blob();
+  const baseName = file.name.replace(/\.[^.]+$/, '') || 'product-image';
+  const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
+  return new File([blob], `${baseName}.${ext}`, { type: blob.type || 'image/jpeg' });
+}
+
 export async function uploadProductImageRemote(file: File): Promise<string> {
+  const readyFile = await compressImageForUpload(file);
   const formData = new FormData();
-  formData.append('image', file);
+  formData.append('image', readyFile);
   const res = await fetch('/api/admin/images', {
     method: 'POST',
     credentials: 'same-origin',

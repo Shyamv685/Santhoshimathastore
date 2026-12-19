@@ -88,6 +88,14 @@ CREATE TABLE IF NOT EXISTS product_history (
   published_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS product_images (
+  key TEXT PRIMARY KEY,
+  content_type TEXT NOT NULL,
+  data_base64 TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_products_name ON products(name);
 CREATE INDEX IF NOT EXISTS idx_drafts_status ON product_drafts(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_history_published ON product_history(published_at DESC);

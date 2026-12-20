@@ -55,6 +55,32 @@ const SECURE_ADMIN_PAGE_HEADERS = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
 
+const PUBLIC_SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https: blob:; frame-src https://www.google.com https://maps.google.com; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+};
+
+const PUBLIC_PRODUCTS_CACHE_CONTROL = 'public, max-age=30, s-maxage=120, stale-while-revalidate=600';
+
+function getEdgeCache() {
+  return typeof caches !== 'undefined' && caches?.default ? caches.default : null;
+}
+
+async function purgeProductsCache(origin) {
+  const cache = getEdgeCache();
+  if (!cache) return;
+  try {
+    await cache.delete(new Request(`${origin}/api/products`, { method: 'GET' }));
+  } catch {
+    // Cache purge failure is non-fatal; TTL expires automatically
+  }
+}
+
 function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -573,7 +599,7 @@ async function listAdminState(env) {
   return { products, drafts, history };
 }
 
-async function handleApiRequest(request, env, url) {
+async function handleApiRequest(request, env, url, ctx) {
   const { pathname } = url;
   const method = request.method.toUpperCase();
 
@@ -593,7 +619,7 @@ async function handleApiRequest(request, env, url) {
       mode: 'cloudflare',
       images: Boolean(env.IMAGES || env.DB),
       imageStorage: env.IMAGES ? 'r2' : 'd1',
-      workerVersion: '2026-12-19-v3',
+      workerVersion: '2026-12-20-v4',
     });
   }
 
@@ -604,10 +630,68 @@ async function handleApiRequest(request, env, url) {
     );
   }
 
-  // Public product catalogue
+  // Public product catalogue (edge-cached + ETag/304, purged automatically on admin publish)
   if (pathname === '/api/products' && method === 'GET') {
-    const products = await listProducts(env);
-    return jsonResponse({ products });
+    const categoryParam = String(url.searchParams.get('category') || '').trim();
+    const limitParam = Number(url.searchParams.get('limit') || 0);
+    const hasFilter = Boolean(categoryParam || (Number.isInteger(limitParam) && limitParam > 0));
+    const cache = !hasFilter ? getEdgeCache() : null;
+    const cacheKey = cache
+      ? new Request(`${url.origin}/api/products`, { method: 'GET' })
+      : null;
+
+    if (cache && cacheKey) {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        const cachedEtag = cached.headers.get('ETag');
+        const ifNoneMatch = request.headers.get('If-None-Match');
+        if (cachedEtag && ifNoneMatch === cachedEtag) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              ETag: cachedEtag,
+              'Cache-Control': PUBLIC_PRODUCTS_CACHE_CONTROL,
+              'X-Content-Type-Options': 'nosniff',
+            },
+          });
+        }
+        return cached;
+      }
+    }
+
+    let products = await listProducts(env);
+    if (categoryParam) {
+      const catKey = categoryParam.toLowerCase();
+      products = products.filter((p) => String(p.category || '').trim().toLowerCase() === catKey);
+    }
+    if (Number.isInteger(limitParam) && limitParam > 0) {
+      products = products.slice(0, Math.min(limitParam, 500));
+    }
+
+    const bodyText = JSON.stringify({ products });
+    const etag = `"${(await sha256Hex(bodyText)).slice(0, 16)}"`;
+    const headers = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': PUBLIC_PRODUCTS_CACHE_CONTROL,
+      ETag: etag,
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+    };
+
+    if (request.headers.get('If-None-Match') === etag) {
+      return new Response(null, { status: 304, headers });
+    }
+
+    const response = new Response(bodyText, { status: 200, headers });
+    if (cache && cacheKey) {
+      const cachePut = cache.put(cacheKey, response.clone());
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(cachePut);
+      } else {
+        await cachePut;
+      }
+    }
+    return response;
   }
 
   // Public image serving (prefers R2 when bound, falls back to free D1 product_images table)
@@ -1342,6 +1426,12 @@ async function handleApiRequest(request, env, url) {
     );
 
     await env.DB.batch(statements);
+    const purgePromise = purgeProductsCache(url.origin);
+    if (ctx?.waitUntil) {
+      ctx.waitUntil(purgePromise);
+    } else {
+      await purgePromise;
+    }
     const state = await listAdminState(env);
     return jsonResponse({ ok: true, product: after, state });
   }
@@ -1375,6 +1465,8 @@ const D1_SCHEMA_STATEMENTS = [
   "CREATE TABLE IF NOT EXISTS product_history (id TEXT PRIMARY KEY, product_id TEXT NOT NULL, draft_id TEXT NOT NULL, operation TEXT NOT NULL CHECK (operation IN ('create', 'update', 'delete')), before_json TEXT, after_json TEXT, published_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS product_images (key TEXT PRIMARY KEY, content_type TEXT NOT NULL, data_base64 TEXT NOT NULL, size_bytes INTEGER NOT NULL, created_at TEXT NOT NULL)",
   'CREATE INDEX IF NOT EXISTS idx_products_name ON products(name)',
+  'CREATE INDEX IF NOT EXISTS idx_products_category_name ON products(category, name)',
+  'CREATE INDEX IF NOT EXISTS idx_products_offer_active ON products(offer_active, offer_ends_at)',
   'CREATE INDEX IF NOT EXISTS idx_drafts_status ON product_drafts(status, created_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_history_published ON product_history(published_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_sessions_expires ON admin_sessions(expires_at)',
@@ -1419,7 +1511,7 @@ function getSafeApiError(err) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const lowerPath = url.pathname.toLowerCase();
 
@@ -1427,13 +1519,13 @@ export default {
       const canRetryBody = lowerPath !== '/api/admin/images';
       const retryRequest = canRetryBody ? request.clone() : null;
       try {
-        return await handleApiRequest(request, env, url);
+        return await handleApiRequest(request, env, url, ctx);
       } catch (err) {
         if (env?.DB && isMissingTableError(err)) {
           try {
             await ensureD1Schema(env);
             if (retryRequest) {
-              return await handleApiRequest(retryRequest, env, url);
+              return await handleApiRequest(retryRequest, env, url, ctx);
             }
           } catch (retryErr) {
             console.error('Worker API schema init/retry error:', retryErr);
@@ -1461,10 +1553,10 @@ export default {
     }
 
     const assetResponse = await env.ASSETS.fetch(request);
+    const headers = new Headers(assetResponse.headers);
 
     // Harden the private /smstoreadmin route with strict no-cache & noindex headers
     if (lowerPath === '/smstoreadmin' || lowerPath.startsWith('/smstoreadmin/')) {
-      const headers = new Headers(assetResponse.headers);
       for (const [key, value] of Object.entries(SECURE_ADMIN_PAGE_HEADERS)) {
         headers.set(key, value);
       }
@@ -1475,6 +1567,26 @@ export default {
       });
     }
 
-    return assetResponse;
+    // Add security headers to public HTML pages while preserving asset cache headers
+    const contentType = headers.get('Content-Type') || '';
+    if (contentType.includes('text/html')) {
+      for (const [key, value] of Object.entries(PUBLIC_SECURITY_HEADERS)) {
+        headers.set(key, value);
+      }
+    } else if (lowerPath.startsWith('/assets/')) {
+      // Immutable cache for hashed bundles and versioned static images
+      if (lowerPath.match(/-[a-zA-Z0-9_-]{8,}\.(js|css)$/)) {
+        headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+      } else {
+        headers.set('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+      }
+      headers.set('X-Content-Type-Options', 'nosniff');
+    }
+
+    return new Response(assetResponse.body, {
+      status: assetResponse.status,
+      statusText: assetResponse.statusText,
+      headers,
+    });
   },
 };

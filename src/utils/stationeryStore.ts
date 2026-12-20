@@ -98,7 +98,10 @@ export interface AdminProfile {
 
 export const DEMO_ADMIN_CREDENTIALS = {
   username: FIXED_ADMIN_USERNAME,
-  password: 'santhoshi123',
+  password:
+    typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.PROD
+      ? ''
+      : 'santhoshi123',
 } as const;
 
 export function formatINR(value: number): string {

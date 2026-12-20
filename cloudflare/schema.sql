@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS product_images (
 );
 
 CREATE INDEX IF NOT EXISTS idx_products_name ON products(name);
+CREATE INDEX IF NOT EXISTS idx_products_category_name ON products(category, name);
+CREATE INDEX IF NOT EXISTS idx_products_offer_active ON products(offer_active, offer_ends_at);
 CREATE INDEX IF NOT EXISTS idx_drafts_status ON product_drafts(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_history_published ON product_history(published_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON admin_sessions(expires_at);

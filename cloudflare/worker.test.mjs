@@ -623,3 +623,28 @@ test('Cloudflare Worker stores and serves uploaded product images freely in D1 w
   const servedBytes = new Uint8Array(await imgRes.arrayBuffer());
   assert.deepEqual(servedBytes, pngBytes);
 });
+
+test('Cloudflare Worker serves edge-cached /api/products with ETag/304 and public security headers', async () => {
+  const env = makeEnv();
+
+  const homeRes = await worker.fetch(new Request('https://store.example.com/'), env);
+  assert.equal(homeRes.status, 200);
+  assert.equal(homeRes.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(homeRes.headers.get('X-Frame-Options'), 'DENY');
+  assert.match(homeRes.headers.get('Strict-Transport-Security') || '', /max-age=31536000/);
+  assert.match(homeRes.headers.get('Content-Security-Policy') || '', /frame-ancestors 'none'/);
+
+  const productsRes = await req(env, '/api/products');
+  assert.equal(productsRes.status, 200);
+  assert.match(productsRes.headers.get('Cache-Control') || '', /s-maxage=120/);
+  const etag = productsRes.headers.get('ETag');
+  assert.ok(etag);
+
+  const notModified = await worker.fetch(
+    new Request('https://store.example.com/api/products', {
+      headers: { 'If-None-Match': etag },
+    }),
+    env
+  );
+  assert.equal(notModified.status, 304);
+});

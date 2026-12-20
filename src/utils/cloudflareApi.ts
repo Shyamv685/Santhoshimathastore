@@ -141,16 +141,34 @@ export function setApiAuthToken(token: string | null): void {
   inMemoryAuthToken = token;
 }
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 10000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export async function checkCloudflareBackend(): Promise<BackendStatus> {
   if (import.meta.env.DEV) {
     return { mode: 'local', imagesEnabled: true };
   }
   try {
-    const res = await fetch('/api/health', {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      cache: 'no-store',
-    });
+    const res = await fetchWithTimeout(
+      '/api/health',
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      },
+      6000
+    );
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {
       return { mode: 'local', imagesEnabled: true };
@@ -170,11 +188,15 @@ export async function checkCloudflareBackend(): Promise<BackendStatus> {
 }
 
 export async function fetchPublicProducts(): Promise<StationeryProduct[]> {
-  const res = await fetch('/api/products', {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    cache: 'no-store',
-  });
+  const res = await fetchWithTimeout(
+    '/api/products',
+    {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: 'default',
+    },
+    10000
+  );
   const data = await parseJsonOrThrow<{ products: StationeryProduct[] }>(res);
   return Array.isArray(data.products) ? data.products : [];
 }

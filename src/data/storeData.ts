@@ -10,7 +10,7 @@ export const STORE_INFO = {
   address: 'Near Rankuda, Lalakamagam, Odisha-761004',
   addressFormatted: 'Near Rankuda, Lalakamagam, Odisha - 761004',
   locality: 'Lalakamagam',
-  logoUrl: '/assets/aistudio/god_103f5398.png',
+  logoUrl: '/assets/logo-256.webp',
   faviconUrl: '/favicon-32x32.png',
   googleReviewUrl: 'https://g.page/r/CSO5oejGkzySEBM/review',
   mapsEmbedUrl:

@@ -1,10 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { AdminPage } from './components/AdminPage';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { FloatingActions } from './components/FloatingActions';
 import { Footer } from './components/Footer';
 import { HomePage } from './components/HomePage';
 import { Navbar, type AppRoute } from './components/Navbar';
-import { StationeryPage } from './components/StationeryPage';
 import {
   checkCloudflareBackend,
   fetchPublicProducts,
@@ -16,6 +14,15 @@ import {
   saveStoreState,
   type StationeryStoreState,
 } from './utils/stationeryStore';
+
+const StationeryPage = lazy(() =>
+  import('./components/StationeryPage').then((m) => ({ default: m.StationeryPage }))
+);
+const AdminPage = lazy(() =>
+  import('./components/AdminPage').then((m) => ({ default: m.AdminPage }))
+);
+
+const FOCUS_REFETCH_COOLDOWN_MS = 60 * 1000;
 
 type ViewRoute = AppRoute | 'notfound';
 
@@ -29,6 +36,20 @@ function resolveRouteFromLocation(): ViewRoute {
   return 'notfound';
 }
 
+function RouteFallback() {
+  return (
+    <div className="grid min-h-[50vh] place-items-center bg-white px-4 py-16">
+      <div className="flex flex-col items-center gap-3 text-slate-600">
+        <div
+          className="h-8 w-8 animate-spin rounded-full border-2 border-slate-200 border-t-[#082b70]"
+          aria-hidden="true"
+        />
+        <p className="text-xs font-semibold tracking-wide">Loading…</p>
+      </div>
+    </div>
+  );
+}
+
 export function App() {
   const [route, setRoute] = useState<ViewRoute>(() => resolveRouteFromLocation());
   const [backend, setBackend] = useState<BackendStatus>({
@@ -38,8 +59,15 @@ export function App() {
   const [storeState, setStoreState] = useState<StationeryStoreState>(() =>
     loadStoreState()
   );
+  const backendCheckedRef = useRef(false);
+  const lastProductsFetchRef = useRef(0);
 
-  const refreshCloudflareProducts = useCallback(async () => {
+  const refreshCloudflareProducts = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastProductsFetchRef.current < FOCUS_REFETCH_COOLDOWN_MS) {
+      return;
+    }
+    lastProductsFetchRef.current = now;
     try {
       const products = await fetchPublicProducts();
       setStoreState((prev) => ({ ...prev, products }));
@@ -48,28 +76,29 @@ export function App() {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    checkCloudflareBackend().then(async (status) => {
-      if (!active) return;
-      setBackend(status);
-      if (status.mode === 'cloudflare') {
-        try {
-          const products = await fetchPublicProducts();
-          if (active) {
-            setStoreState({ products, drafts: [], history: [] });
-          }
-        } catch {
-          if (active) {
-            setStoreState({ products: [], drafts: [], history: [] });
-          }
-        }
+  const ensureBackendDetected = useCallback(async () => {
+    if (backendCheckedRef.current) return backend;
+    backendCheckedRef.current = true;
+    const status = await checkCloudflareBackend();
+    setBackend(status);
+    if (status.mode === 'cloudflare') {
+      lastProductsFetchRef.current = Date.now();
+      try {
+        const products = await fetchPublicProducts();
+        setStoreState({ products, drafts: [], history: [] });
+      } catch {
+        setStoreState({ products: [], drafts: [], history: [] });
       }
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+    }
+    return status;
+  }, [backend]);
+
+  // Only probe the backend / fetch catalog when visiting /stationery or /smstoreadmin
+  useEffect(() => {
+    if (route === 'stationery' || route === 'admin') {
+      void ensureBackendDetected();
+    }
+  }, [route, ensureBackendDetected]);
 
   const handleUpdateStore = useCallback(
     (next: StationeryStoreState) => {
@@ -84,12 +113,14 @@ export function App() {
   const handleNavigate = useCallback(
     (nextRoute: AppRoute, hash?: string) => {
       setRoute(nextRoute);
-      if (backend.mode === 'cloudflare') {
-        if (nextRoute === 'stationery') {
-          void refreshCloudflareProducts();
+      if (nextRoute === 'stationery' || nextRoute === 'admin') {
+        if (!backendCheckedRef.current) {
+          void ensureBackendDetected();
+        } else if (backend.mode === 'cloudflare' && nextRoute === 'stationery') {
+          void refreshCloudflareProducts(false);
+        } else if (backend.mode === 'local') {
+          setStoreState(loadStoreState());
         }
-      } else {
-        setStoreState(loadStoreState());
       }
 
       const targetUrl =
@@ -117,19 +148,21 @@ export function App() {
         }
       }
     },
-    [backend.mode, refreshCloudflareProducts]
+    [backend.mode, ensureBackendDetected, refreshCloudflareProducts]
   );
 
   useEffect(() => {
     const onPopState = () => {
       const next = resolveRouteFromLocation();
       setRoute(next);
-      if (backend.mode === 'cloudflare') {
-        if (next === 'stationery') {
-          void refreshCloudflareProducts();
+      if (next === 'stationery' || next === 'admin') {
+        if (!backendCheckedRef.current) {
+          void ensureBackendDetected();
+        } else if (backend.mode === 'cloudflare' && next === 'stationery') {
+          void refreshCloudflareProducts(false);
+        } else if (backend.mode === 'local') {
+          setStoreState(loadStoreState());
         }
-      } else {
-        setStoreState(loadStoreState());
       }
     };
     const onStorage = (event: StorageEvent) => {
@@ -139,7 +172,7 @@ export function App() {
     };
     const onFocus = () => {
       if (backend.mode === 'cloudflare' && route === 'stationery') {
-        void refreshCloudflareProducts();
+        void refreshCloudflareProducts(false);
       }
     };
 
@@ -151,7 +184,7 @@ export function App() {
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('focus', onFocus);
     };
-  }, [backend.mode, route, refreshCloudflareProducts]);
+  }, [backend.mode, route, ensureBackendDetected, refreshCloudflareProducts]);
 
   useEffect(() => {
     if (route === 'stationery') {
@@ -211,15 +244,19 @@ export function App() {
 
       <div className="flex-1">
         {route === 'home' && <HomePage />}
-        {route === 'stationery' && <StationeryPage products={storeState.products} />}
-        {route === 'admin' && (
-          <AdminPage
-            storeState={storeState}
-            backendMode={backend.mode}
-            imagesEnabled={backend.imagesEnabled}
-            onUpdateStore={handleUpdateStore}
-            onNavigate={handleNavigate}
-          />
+        {(route === 'stationery' || route === 'admin') && (
+          <Suspense fallback={<RouteFallback />}>
+            {route === 'stationery' && <StationeryPage products={storeState.products} />}
+            {route === 'admin' && (
+              <AdminPage
+                storeState={storeState}
+                backendMode={backend.mode}
+                imagesEnabled={backend.imagesEnabled}
+                onUpdateStore={handleUpdateStore}
+                onNavigate={handleNavigate}
+              />
+            )}
+          </Suspense>
         )}
         {route === 'notfound' && (
           <main className="grid min-h-[60vh] place-items-center bg-[#f5f7fb] px-4 py-16">

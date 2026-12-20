@@ -2219,12 +2219,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     step="1"
                     required
                     value={editorForm.stock_quantity}
-                    onChange={(e) =>
-                      setEditorForm((prev) => ({
-                        ...prev,
-                        stock_quantity: e.target.value,
-                      }))
-                    }
+                    onChange={(e) => {
+                      const nextStock = e.target.value;
+                      const trimmed = nextStock.trim();
+                      const numeric = Number(trimmed);
+                      setEditorForm((prev) => {
+                        let nextAvailability = prev.availability;
+                        if (trimmed !== '' && Number.isFinite(numeric)) {
+                          if (numeric === 0 && prev.availability === 'Available') {
+                            nextAvailability = 'Out of Stock';
+                          } else if (numeric > 0 && prev.availability === 'Out of Stock') {
+                            nextAvailability = 'Available';
+                          }
+                        }
+                        return {
+                          ...prev,
+                          stock_quantity: nextStock,
+                          availability: nextAvailability,
+                        };
+                      });
+                    }}
                     className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm text-slate-900 tabular-nums focus:border-[#1455b8] focus:outline-none focus:ring-2 focus:ring-[#1455b8]/20"
                   />
                 </div>
@@ -2248,12 +2262,27 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     }
                     className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-[#1455b8] focus:outline-none focus:ring-2 focus:ring-[#1455b8]/20"
                   >
-                    {AVAILABILITY_OPTIONS.map((status) => (
-                      <option key={status} value={status}>
-                        {status}
-                      </option>
-                    ))}
+                    {AVAILABILITY_OPTIONS.map((status) => {
+                      const isZeroStock =
+                        editorForm.stock_quantity.trim() !== '' &&
+                        Number(editorForm.stock_quantity) === 0;
+                      return (
+                        <option
+                          key={status}
+                          value={status}
+                          disabled={status === 'Available' && isZeroStock}
+                        >
+                          {status}
+                        </option>
+                      );
+                    })}
                   </select>
+                  {editorForm.stock_quantity.trim() !== '' &&
+                    Number(editorForm.stock_quantity) === 0 && (
+                      <p className="mt-1 text-[11px] font-medium text-amber-700">
+                        Stock is 0 — switched to Out of Stock. Enter 1+ to enable Available.
+                      </p>
+                    )}
                 </div>
 
                 <div className="sm:col-span-2">

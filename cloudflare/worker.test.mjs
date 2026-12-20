@@ -648,3 +648,125 @@ test('Cloudflare Worker serves edge-cached /api/products with ETag/304 and publi
   );
   assert.equal(notModified.status, 304);
 });
+
+test('Cloudflare Worker serves dynamic sitemap.xml, edge SEO metadata, Product JSON-LD, and true HTTP 404s', async () => {
+  const spaHtml = `<!doctype html><html lang="en"><head>
+    <title>Home Default</title>
+    <meta name="description" content="Default desc" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://santhoshimathastore.smstore.workers.dev/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://santhoshimathastore.smstore.workers.dev/" />
+    <meta property="og:title" content="Home Default" />
+    <meta property="og:description" content="Default desc" />
+    <meta property="og:image" content="https://santhoshimathastore.smstore.workers.dev/assets/og-image.jpg" />
+    <meta property="og:image:alt" content="Default alt" />
+    <meta name="twitter:title" content="Home Default" />
+    <meta name="twitter:description" content="Default desc" />
+    <meta name="twitter:image" content="https://santhoshimathastore.smstore.workers.dev/assets/og-image.jpg" />
+  </head><body><div id="root"></div></body></html>`;
+
+  const env = makeEnv({
+    ADMIN_PASSWORD: 'SeoTestPassword!1',
+    ASSETS: {
+      async fetch() {
+        return new Response(spaHtml, {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      },
+    },
+  });
+
+  // Seed one published product with a live offer
+  const login = await req(env, '/api/admin/login', {
+    method: 'POST',
+    body: { username: 'Smstoreadmin', password: 'SeoTestPassword!1' },
+  });
+  const token = login.data.token;
+  const draft = await req(env, '/api/admin/drafts', {
+    method: 'POST',
+    token,
+    body: {
+      operation: 'create',
+      product: {
+        name: 'Classmate Ball Pen',
+        category: 'Pens & Writing',
+        description: 'Smooth blue ball pen for school and office.',
+        price: 20,
+        unit: 'piece',
+        stock_quantity: 50,
+        availability: 'Available',
+        image_urls: ['/api/images/pen.webp'],
+        offer_active: true,
+        offer_price: 15,
+        offer_label: 'Deal',
+        offer_ends_at: '2028-01-01T00:00:00.000Z',
+      },
+    },
+  });
+  const published = await req(env, `/api/admin/drafts/${draft.data.draft.id}/publish`, {
+    method: 'POST',
+    token,
+  });
+  const shortId = published.data.product.id.replace(/^prod-/, '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toLowerCase();
+  const expectedProdPath = `/stationery/product/classmate-ball-pen-${shortId}`;
+
+  // 1. Dynamic sitemap.xml includes /, /stationery, category, and product with <lastmod>
+  const sitemapRes = await worker.fetch(new Request('https://store.example.com/sitemap.xml'), env);
+  assert.equal(sitemapRes.status, 200);
+  assert.match(sitemapRes.headers.get('Content-Type') || '', /application\/xml/);
+  const xml = await sitemapRes.text();
+  assert.match(xml, /<loc>https:\/\/santhoshimathastore\.smstore\.workers\.dev\/<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/santhoshimathastore\.smstore\.workers\.dev\/stationery<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/santhoshimathastore\.smstore\.workers\.dev\/stationery\/category\/pens-and-writing<\/loc>/);
+  assert.ok(xml.includes(`https://santhoshimathastore.smstore.workers.dev${expectedProdPath}`));
+  assert.match(xml, /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+
+  // 2. /stationery has unique title + self-canonical; ?q= sets noindex, follow
+  const shopRes = await worker.fetch(new Request('https://store.example.com/stationery'), env);
+  assert.equal(shopRes.status, 200);
+  const shopHtml = await shopRes.text();
+  assert.match(shopHtml, /<title>Stationery &amp; Gift Shop \| Santhoshi Matha Store<\/title>/);
+  assert.match(shopHtml, /rel="canonical" href="https:\/\/santhoshimathastore\.smstore\.workers\.dev\/stationery"/);
+  assert.match(shopHtml, /BreadcrumbList/);
+
+  const searchRes = await worker.fetch(new Request('https://store.example.com/stationery?q=pen'), env);
+  assert.equal(searchRes.status, 200);
+  const searchHtml = await searchRes.text();
+  assert.match(searchHtml, /name="robots" content="noindex, follow"/);
+
+  // 3. Category page returns 200 with canonical for real category, 404 for nonexistent
+  const catRes = await worker.fetch(new Request('https://store.example.com/stationery/category/pens-and-writing'), env);
+  assert.equal(catRes.status, 200);
+  const catHtml = await catRes.text();
+  assert.match(catHtml, /Pens &amp; Writing – Stationery \| Santhoshi Matha Store/);
+  assert.match(catHtml, /stationery\/category\/pens-and-writing/);
+
+  const missingCatRes = await worker.fetch(new Request('https://store.example.com/stationery/category/no-such-category'), env);
+  assert.equal(missingCatRes.status, 404);
+  assert.match(missingCatRes.headers.get('X-Robots-Tag') || '', /noindex/i);
+
+  // 4. Product page injects real Product + Offer JSON-LD (no fake ratings)
+  const prodRes = await worker.fetch(new Request(`https://store.example.com${expectedProdPath}`), env);
+  assert.equal(prodRes.status, 200);
+  const prodHtml = await prodRes.text();
+  assert.match(prodHtml, /<title>Classmate Ball Pen \| Santhoshi Matha Store<\/title>/);
+  assert.match(prodHtml, /property="og:type" content="product"/);
+  assert.match(prodHtml, /"price":15/);
+  assert.match(prodHtml, /"priceCurrency":"INR"/);
+  assert.match(prodHtml, /https:\/\/schema\.org\/InStock/);
+  assert.doesNotMatch(prodHtml, /aggregateRating/i);
+
+  const missingProdRes = await worker.fetch(new Request('https://store.example.com/stationery/product/ghost-item-00000000'), env);
+  assert.equal(missingProdRes.status, 404);
+  assert.match(missingProdRes.headers.get('X-Robots-Tag') || '', /noindex/i);
+
+  // 5. Unknown path returns genuine HTTP 404 with noindex (no soft-404)
+  const notFoundRes = await worker.fetch(new Request('https://store.example.com/does-not-exist-seo-check'), env);
+  assert.equal(notFoundRes.status, 404);
+  assert.match(notFoundRes.headers.get('X-Robots-Tag') || '', /noindex/i);
+  const notFoundHtml = await notFoundRes.text();
+  assert.match(notFoundHtml, /Page Not Found \| Santhoshi Matha Store/);
+});
+

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowRight,
@@ -23,6 +23,18 @@ import {
   STORE_INFO,
   type StationeryProduct,
 } from '../data/storeData';
+import {
+  STATIONERY_SEO,
+  applySeoMeta,
+  buildBreadcrumbJsonLd,
+  buildProductJsonLd,
+  findCategoryBySeoSlug,
+  findProductBySeoSlug,
+  getCategorySeoPath,
+  getProductSeoPath,
+  parseStationeryLocation,
+  toAbsoluteImageUrl,
+} from '../utils/seo';
 import {
   filterProducts,
   getUniqueCategories,
@@ -68,7 +80,11 @@ function getCategoryVisual(category: string): {
 }
 
 export const StationeryPage: React.FC<StationeryPageProps> = ({ products }) => {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(() =>
+    typeof window !== 'undefined'
+      ? parseStationeryLocation(window.location.pathname, window.location.search).query
+      : ''
+  );
   const [category, setCategory] = useState('');
   const [availability, setAvailability] = useState('');
   const [offersOnly, setOffersOnly] = useState(false);
@@ -78,6 +94,8 @@ export const StationeryPage: React.FC<StationeryPageProps> = ({ products }) => {
     index: number;
   } | null>(null);
   const touchStartXRef = React.useRef<Record<string, number>>({});
+  const lastAppliedPathRef = React.useRef<string>('');
+  const returnPathRef = React.useRef<string>('/stationery');
 
   const hasAnyTimedOffer = useMemo(
     () => products.some((p) => Boolean(p.offer_active && p.offer_ends_at)),
@@ -134,11 +152,156 @@ export const StationeryPage: React.FC<StationeryPageProps> = ({ products }) => {
   const showGroupedSections =
     !query.trim() && !category && !offersOnly && groupedSections.length > 1;
 
+  const syncStateFromUrl = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const currentKey = `${window.location.pathname}${window.location.search}`;
+    const parsed = parseStationeryLocation(window.location.pathname, window.location.search);
+    setQuery(parsed.query);
+
+    if (parsed.categorySlug) {
+      const matchedCat = findCategoryBySeoSlug(categories, parsed.categorySlug);
+      if (matchedCat) {
+        setCategory(matchedCat);
+        setOffersOnly(false);
+        setPreviewState(null);
+        lastAppliedPathRef.current = currentKey;
+      }
+    } else if (parsed.productSlug) {
+      const matchedProd = findProductBySeoSlug(products, parsed.productSlug);
+      if (matchedProd) {
+        setPreviewState({ product: matchedProd, index: 0 });
+        returnPathRef.current = category ? getCategorySeoPath(category) : '/stationery';
+        lastAppliedPathRef.current = currentKey;
+      }
+    } else {
+      setCategory('');
+      setPreviewState(null);
+      lastAppliedPathRef.current = currentKey;
+    }
+  }, [categories, products, category]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const currentKey = `${window.location.pathname}${window.location.search}`;
+    if (lastAppliedPathRef.current === currentKey) return;
+    const parsed = parseStationeryLocation(window.location.pathname, window.location.search);
+    if ((parsed.categorySlug || parsed.productSlug) && products.length === 0) return;
+    syncStateFromUrl();
+  }, [products, syncStateFromUrl]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => syncStateFromUrl();
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [syncStateFromUrl]);
+
+  const updateCategoryUrl = useCallback((nextCategory: string) => {
+    if (typeof window === 'undefined') return;
+    const base = nextCategory ? getCategorySeoPath(nextCategory) : '/stationery';
+    const nextUrl = query.trim() ? `${base}?q=${encodeURIComponent(query.trim())}` : base;
+    lastAppliedPathRef.current = nextUrl;
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, [query]);
+
+  const openProductPreview = useCallback(
+    (product: StationeryProduct, index: number) => {
+      if (typeof window !== 'undefined') {
+        const current = `${window.location.pathname}${window.location.search}`;
+        if (!/^\/stationery\/product\//i.test(window.location.pathname)) {
+          returnPathRef.current = current || '/stationery';
+        }
+        const nextUrl = getProductSeoPath(product);
+        lastAppliedPathRef.current = nextUrl;
+        if (window.location.pathname !== nextUrl) {
+          window.history.pushState({}, '', nextUrl);
+        }
+      }
+      setPreviewState({ product, index });
+    },
+    []
+  );
+
+  const closeProductPreview = useCallback(() => {
+    setPreviewState(null);
+    if (typeof window !== 'undefined' && /^\/stationery\/product\//i.test(window.location.pathname)) {
+      const target = returnPathRef.current || (category ? getCategorySeoPath(category) : '/stationery');
+      lastAppliedPathRef.current = target;
+      window.history.replaceState({}, '', target);
+    }
+  }, [category]);
+
+  useEffect(() => {
+    if (previewState) {
+      const product = previewState.product;
+      const images = normalizeProductImages(product);
+      const description = (
+        product.description?.trim() ||
+        `Buy ${product.name} (${product.category}) at Santhoshi Matha Store in Lalakamagam, Odisha.`
+      ).slice(0, 158);
+      applySeoMeta({
+        title: `${product.name} | Santhoshi Matha Store`,
+        description,
+        canonicalPath: getProductSeoPath(product),
+        robots: 'index, follow, max-image-preview:large',
+        ogType: 'product',
+        ogImage: toAbsoluteImageUrl(images[0]),
+        ogImageAlt: product.name,
+        jsonLdGraph: [
+          buildBreadcrumbJsonLd([
+            { name: 'Home', path: '/' },
+            { name: 'Stationery Shop', path: '/stationery' },
+            { name: product.category, path: getCategorySeoPath(product.category) },
+            { name: product.name, path: getProductSeoPath(product) },
+          ]),
+          buildProductJsonLd(product, nowMs),
+        ],
+      });
+      return;
+    }
+
+    if (category) {
+      applySeoMeta({
+        title: `${category} – Stationery | Santhoshi Matha Store`,
+        description: `Explore ${category} items available at Santhoshi Matha Store in Lalakamagam, Odisha. View current prices, live offers, and stock availability.`,
+        canonicalPath: getCategorySeoPath(category),
+        robots: query.trim() ? 'noindex, follow' : 'index, follow, max-image-preview:large',
+        jsonLdGraph: [
+          buildBreadcrumbJsonLd([
+            { name: 'Home', path: '/' },
+            { name: 'Stationery Shop', path: '/stationery' },
+            { name: category, path: getCategorySeoPath(category) },
+          ]),
+        ],
+      });
+      return;
+    }
+
+    applySeoMeta({
+      ...STATIONERY_SEO,
+      robots: query.trim() ? 'noindex, follow' : 'index, follow, max-image-preview:large',
+      jsonLdGraph: [
+        buildBreadcrumbJsonLd([
+          { name: 'Home', path: '/' },
+          { name: 'Stationery Shop', path: '/stationery' },
+        ]),
+      ],
+    });
+  }, [previewState, category, query, nowMs]);
+
   const clearFilters = () => {
     setQuery('');
     setCategory('');
     setAvailability('');
     setOffersOnly(false);
+    if (typeof window !== 'undefined') {
+      lastAppliedPathRef.current = '/stationery';
+      if (`${window.location.pathname}${window.location.search}` !== '/stationery') {
+        window.history.replaceState({}, '', '/stationery');
+      }
+    }
   };
 
   const stepCardImage = (
@@ -184,11 +347,11 @@ export const StationeryPage: React.FC<StationeryPageProps> = ({ products }) => {
     return (
       <article
         key={`${highlighted ? 'deal-' : ''}${product.id}`}
-        onClick={() => setPreviewState({ product, index: activeIdx })}
+        onClick={() => openProductPreview(product, activeIdx)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            setPreviewState({ product, index: activeIdx });
+            openProductPreview(product, activeIdx);
           }
         }}
         role="button"
@@ -433,8 +596,10 @@ export const StationeryPage: React.FC<StationeryPageProps> = ({ products }) => {
               <select
                 value={category}
                 onChange={(e) => {
-                  setCategory(e.target.value);
-                  if (e.target.value) setOffersOnly(false);
+                  const nextCat = e.target.value;
+                  setCategory(nextCat);
+                  if (nextCat) setOffersOnly(false);
+                  updateCategoryUrl(nextCat);
                 }}
                 aria-label="Filter by category"
                 className="h-9 w-full appearance-none rounded-lg border border-slate-200 bg-white pl-2.5 pr-8 text-xs font-medium text-slate-700 focus:border-[#1455b8] focus:outline-none focus:ring-2 focus:ring-[#1455b8]/15 sm:h-10 sm:pl-3 sm:text-[13px]"
@@ -480,6 +645,7 @@ export const StationeryPage: React.FC<StationeryPageProps> = ({ products }) => {
               onClick={() => {
                 setCategory('');
                 setOffersOnly(false);
+                updateCategoryUrl('');
               }}
               className="group flex w-[72px] shrink-0 snap-start flex-col items-center gap-1.5 text-center transition-transform active:scale-95 focus-visible:rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1455b8] sm:w-[88px] lg:w-[98px]"
             >
@@ -512,6 +678,7 @@ export const StationeryPage: React.FC<StationeryPageProps> = ({ products }) => {
                 onClick={() => {
                   setCategory('');
                   setOffersOnly((prev) => !prev);
+                  updateCategoryUrl('');
                 }}
                 className="group flex w-[72px] shrink-0 snap-start flex-col items-center gap-1.5 text-center transition-transform active:scale-95 focus-visible:rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#cc0c39] sm:w-[88px] lg:w-[98px]"
               >
@@ -548,8 +715,10 @@ export const StationeryPage: React.FC<StationeryPageProps> = ({ products }) => {
                   key={cat}
                   type="button"
                   onClick={() => {
+                    const nextCat = isActive ? '' : cat;
                     setOffersOnly(false);
-                    setCategory(isActive ? '' : cat);
+                    setCategory(nextCat);
+                    updateCategoryUrl(nextCat);
                   }}
                   className="group flex min-w-[78px] max-w-[96px] shrink-0 snap-start flex-col items-center gap-1.5 text-center transition-transform active:scale-95 focus-visible:rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1455b8] sm:min-w-[92px] sm:max-w-[116px] lg:min-w-[104px] lg:max-w-[128px]"
                 >
@@ -653,6 +822,7 @@ export const StationeryPage: React.FC<StationeryPageProps> = ({ products }) => {
                       onClick={() => {
                         setCategory(group.category);
                         setOffersOnly(false);
+                        updateCategoryUrl(group.category);
                       }}
                       className="text-xs font-semibold text-[#1455b8] hover:underline whitespace-nowrap"
                     >
@@ -735,7 +905,7 @@ export const StationeryPage: React.FC<StationeryPageProps> = ({ products }) => {
         <ProductPreviewModal
           product={previewState.product}
           initialIndex={previewState.index}
-          onClose={() => setPreviewState(null)}
+          onClose={closeProductPreview}
         />
       )}
     </main>

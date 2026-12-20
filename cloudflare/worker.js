@@ -65,7 +65,10 @@ const PUBLIC_SECURITY_HEADERS = {
     "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https: blob:; frame-src https://www.google.com https://maps.google.com; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
 };
 
+const SITE_ORIGIN = 'https://santhoshimathastore.smstore.workers.dev';
+const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/assets/og-image.jpg`;
 const PUBLIC_PRODUCTS_CACHE_CONTROL = 'public, max-age=30, s-maxage=120, stale-while-revalidate=600';
+const SITEMAP_CACHE_CONTROL = 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';
 
 function getEdgeCache() {
   return typeof caches !== 'undefined' && caches?.default ? caches.default : null;
@@ -75,10 +78,307 @@ async function purgeProductsCache(origin) {
   const cache = getEdgeCache();
   if (!cache) return;
   try {
-    await cache.delete(new Request(`${origin}/api/products`, { method: 'GET' }));
+    await Promise.all([
+      cache.delete(new Request(`${origin}/api/products`, { method: 'GET' })),
+      cache.delete(new Request(`${origin}/sitemap.xml`, { method: 'GET' })),
+    ]);
   } catch {
     // Cache purge failure is non-fatal; TTL expires automatically
   }
+}
+
+function escapeXml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function escapeHtmlAttr(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeJsonForScript(obj) {
+  return JSON.stringify(obj).replace(/<\//g, '<\\/');
+}
+
+function slugifySeo(value) {
+  const clean = String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 72);
+  return clean || 'item';
+}
+
+function getCategorySeoSlug(category) {
+  return slugifySeo(category);
+}
+
+function getProductShortId(productId) {
+  return String(productId || '')
+    .replace(/^prod-/i, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toLowerCase()
+    .slice(0, 8);
+}
+
+function getProductSeoSlug(product) {
+  const nameSlug = slugifySeo(product.name);
+  const shortId = getProductShortId(product.id);
+  return shortId ? `${nameSlug}-${shortId}` : nameSlug;
+}
+
+function findCategoryBySeoSlug(categories, slug) {
+  let decoded = '';
+  try {
+    decoded = decodeURIComponent(slug || '');
+  } catch {
+    decoded = String(slug || '');
+  }
+  const target = slugifySeo(decoded);
+  if (!target) return null;
+  return categories.find((cat) => getCategorySeoSlug(cat) === target) ?? null;
+}
+
+function findProductBySeoSlug(products, slug) {
+  let decoded = '';
+  try {
+    decoded = decodeURIComponent(slug || '');
+  } catch {
+    decoded = String(slug || '');
+  }
+  const raw = decoded.trim().toLowerCase();
+  if (!raw) return null;
+  const exact = products.find((p) => getProductSeoSlug(p) === raw);
+  if (exact) return exact;
+  const byId = products.find((p) => String(p.id || '').toLowerCase() === raw);
+  if (byId) return byId;
+  const normalized = slugifySeo(raw);
+  return products.find((p) => slugifySeo(p.name) === normalized) ?? null;
+}
+
+function isWorkerOfferLive(product, nowMs) {
+  if (!product?.offer_active) return false;
+  if (typeof product.offer_price !== 'number' || !Number.isFinite(product.offer_price)) return false;
+  if (product.offer_price <= 0 || product.offer_price >= product.price) return false;
+  if (product.offer_ends_at) {
+    const endMs = Date.parse(product.offer_ends_at);
+    if (!Number.isFinite(endMs) || endMs <= nowMs) return false;
+  }
+  return true;
+}
+
+function toAbsoluteImageUrl(src) {
+  if (!src) return DEFAULT_OG_IMAGE;
+  if (/^https?:\/\//i.test(src)) return src;
+  return `${SITE_ORIGIN}${src.startsWith('/') ? '' : '/'}${src}`;
+}
+
+function buildBreadcrumbJsonLd(items) {
+  return {
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((item, idx) => ({
+      '@type': 'ListItem',
+      position: idx + 1,
+      name: item.name,
+      item: item.path.startsWith('http') ? item.path : `${SITE_ORIGIN}${item.path}`,
+    })),
+  };
+}
+
+function buildProductJsonLd(product, nowMs) {
+  const url = `${SITE_ORIGIN}/stationery/product/${getProductSeoSlug(product)}`;
+  const rawImgs = Array.isArray(product.image_urls) && product.image_urls.length > 0
+    ? product.image_urls
+    : product.image_url
+      ? [product.image_url]
+      : [];
+  const images = rawImgs.map(toAbsoluteImageUrl);
+  const liveOffer = isWorkerOfferLive(product, nowMs);
+  const effectivePrice = liveOffer ? product.offer_price : product.price;
+  const inStock = product.availability === 'Available' && product.stock_quantity > 0;
+  const offer = {
+    '@type': 'Offer',
+    url,
+    priceCurrency: 'INR',
+    price: Number(Number(effectivePrice).toFixed(2)),
+    availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+    seller: {
+      '@type': 'LocalBusiness',
+      name: 'Santhoshi Matha Store',
+      url: `${SITE_ORIGIN}/`,
+    },
+  };
+  if (liveOffer && product.offer_ends_at) {
+    const endMs = Date.parse(product.offer_ends_at);
+    if (Number.isFinite(endMs) && endMs > nowMs) {
+      offer.priceValidUntil = new Date(endMs).toISOString().slice(0, 10);
+    }
+  }
+  return {
+    '@type': 'Product',
+    name: product.name,
+    description:
+      String(product.description || '').trim() ||
+      `${product.name} available in the ${product.category} section at Santhoshi Matha Store, Lalakamagam.`,
+    category: product.category,
+    sku: product.id,
+    url,
+    image: images.length > 0 ? images : [DEFAULT_OG_IMAGE],
+    offers: offer,
+  };
+}
+
+function buildSitemapXml(products) {
+  const today = new Date().toISOString().slice(0, 10);
+  const entries = [
+    { loc: `${SITE_ORIGIN}/`, lastmod: today, changefreq: 'weekly', priority: '1.0' },
+    { loc: `${SITE_ORIGIN}/stationery`, lastmod: today, changefreq: 'daily', priority: '0.9' },
+  ];
+
+  const categoryLastmod = new Map();
+  for (const product of products) {
+    const cat = String(product.category || '').trim();
+    if (!cat) continue;
+    const modDate = String(product.updated_at || product.published_at || today).slice(0, 10);
+    const prev = categoryLastmod.get(cat);
+    if (!prev || modDate > prev) categoryLastmod.set(cat, modDate);
+  }
+
+  for (const [cat, lastmod] of [...categoryLastmod.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    entries.push({
+      loc: `${SITE_ORIGIN}/stationery/category/${getCategorySeoSlug(cat)}`,
+      lastmod,
+      changefreq: 'daily',
+      priority: '0.8',
+    });
+  }
+
+  for (const product of products) {
+    const modDate = String(product.updated_at || product.published_at || today).slice(0, 10);
+    entries.push({
+      loc: `${SITE_ORIGIN}/stationery/product/${getProductSeoSlug(product)}`,
+      lastmod: modDate,
+      changefreq: 'weekly',
+      priority: '0.7',
+    });
+  }
+
+  const urlsXml = entries
+    .map(
+      (entry) =>
+        `  <url>\n    <loc>${escapeXml(entry.loc)}</loc>\n    <lastmod>${escapeXml(entry.lastmod)}</lastmod>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>`
+    )
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlsXml}\n</urlset>\n`;
+}
+
+function replaceOrInsertHeadTag(html, regex, tag) {
+  if (regex.test(html)) {
+    return html.replace(regex, tag);
+  }
+  if (/<\/head>/i.test(html)) {
+    return html.replace(/<\/head>/i, `    ${tag}\n  </head>`);
+  }
+  return `${tag}\n${html}`;
+}
+
+function injectHeadMeta(html, meta) {
+  let out = String(html || '');
+  const escapedTitle = escapeHtmlAttr(meta.title);
+  const escapedDesc = escapeHtmlAttr(meta.description);
+  const escapedCanonical = escapeHtmlAttr(meta.canonical);
+  const escapedRobots = escapeHtmlAttr(meta.robots || 'index, follow, max-image-preview:large');
+  const escapedOgType = escapeHtmlAttr(meta.ogType || 'website');
+  const escapedOgImage = escapeHtmlAttr(meta.ogImage || DEFAULT_OG_IMAGE);
+  const escapedOgImageAlt = escapeHtmlAttr(meta.ogImageAlt || 'Santhoshi Matha Store in Lalakamagam, Odisha');
+
+  out = replaceOrInsertHeadTag(out, /<title>[\s\S]*?<\/title>/i, `<title>${escapedTitle}</title>`);
+  out = replaceOrInsertHeadTag(
+    out,
+    /<meta\s+name=["']description["'][^>]*>/i,
+    `<meta name="description" content="${escapedDesc}" />`
+  );
+  out = replaceOrInsertHeadTag(
+    out,
+    /<meta\s+name=["']robots["'][^>]*>/i,
+    `<meta name="robots" content="${escapedRobots}" />`
+  );
+  out = replaceOrInsertHeadTag(
+    out,
+    /<link\s+rel=["']canonical["'][^>]*>/i,
+    `<link rel="canonical" href="${escapedCanonical}" />`
+  );
+  out = replaceOrInsertHeadTag(
+    out,
+    /<meta\s+property=["']og:type["'][^>]*>/i,
+    `<meta property="og:type" content="${escapedOgType}" />`
+  );
+  out = replaceOrInsertHeadTag(
+    out,
+    /<meta\s+property=["']og:url["'][^>]*>/i,
+    `<meta property="og:url" content="${escapedCanonical}" />`
+  );
+  out = replaceOrInsertHeadTag(
+    out,
+    /<meta\s+property=["']og:title["'][^>]*>/i,
+    `<meta property="og:title" content="${escapedTitle}" />`
+  );
+  out = replaceOrInsertHeadTag(
+    out,
+    /<meta\s+property=["']og:description["'][^>]*>/i,
+    `<meta property="og:description" content="${escapedDesc}" />`
+  );
+  out = replaceOrInsertHeadTag(
+    out,
+    /<meta\s+property=["']og:image["'][^>]*>/i,
+    `<meta property="og:image" content="${escapedOgImage}" />`
+  );
+  out = replaceOrInsertHeadTag(
+    out,
+    /<meta\s+property=["']og:image:alt["'][^>]*>/i,
+    `<meta property="og:image:alt" content="${escapedOgImageAlt}" />`
+  );
+  out = replaceOrInsertHeadTag(
+    out,
+    /<meta\s+name=["']twitter:title["'][^>]*>/i,
+    `<meta name="twitter:title" content="${escapedTitle}" />`
+  );
+  out = replaceOrInsertHeadTag(
+    out,
+    /<meta\s+name=["']twitter:description["'][^>]*>/i,
+    `<meta name="twitter:description" content="${escapedDesc}" />`
+  );
+  out = replaceOrInsertHeadTag(
+    out,
+    /<meta\s+name=["']twitter:image["'][^>]*>/i,
+    `<meta name="twitter:image" content="${escapedOgImage}" />`
+  );
+
+  if (Array.isArray(meta.jsonLdGraph) && meta.jsonLdGraph.length > 0) {
+    const ldTag = `<script id="sm-dynamic-jsonld" type="application/ld+json">${safeJsonForScript({
+      '@context': 'https://schema.org',
+      '@graph': meta.jsonLdGraph,
+    })}</script>`;
+    out = replaceOrInsertHeadTag(
+      out,
+      /<script\s+id=["']sm-dynamic-jsonld["'][^>]*>[\s\S]*?<\/script>/i,
+      ldTag
+    );
+  }
+  return out;
 }
 
 function jsonResponse(data, status = 200, extraHeaders = {}) {
@@ -619,7 +919,7 @@ async function handleApiRequest(request, env, url, ctx) {
       mode: 'cloudflare',
       images: Boolean(env.IMAGES || env.DB),
       imageStorage: env.IMAGES ? 'r2' : 'd1',
-      workerVersion: '2026-12-20-v4',
+      workerVersion: '2026-12-20-v5',
     });
   }
 
@@ -1552,12 +1852,214 @@ export default {
       });
     }
 
-    const assetResponse = await env.ASSETS.fetch(request);
-    const headers = new Headers(assetResponse.headers);
+    // Dynamic XML sitemap backed by D1 + edge cache (purged automatically on admin publish)
+    if (lowerPath === '/sitemap.xml' && (request.method === 'GET' || request.method === 'HEAD')) {
+      const cache = getEdgeCache();
+      const cacheKey = new Request(`${url.origin}/sitemap.xml`, { method: 'GET' });
+      if (cache && request.method === 'GET') {
+        const cached = await cache.match(cacheKey);
+        if (cached) return cached;
+      }
+
+      let products = [];
+      if (env.DB) {
+        try {
+          products = await listProducts(env);
+        } catch (err) {
+          console.error('Sitemap D1 query error:', err);
+        }
+      }
+      const xml = buildSitemapXml(products);
+      const resHeaders = {
+        'Content-Type': 'application/xml; charset=utf-8',
+        'Cache-Control': SITEMAP_CACHE_CONTROL,
+        'X-Content-Type-Options': 'nosniff',
+      };
+      if (request.method === 'HEAD') {
+        return new Response(null, { status: 200, headers: resHeaders });
+      }
+      const response = new Response(xml, { status: 200, headers: resHeaders });
+      if (cache) {
+        const putPromise = cache.put(cacheKey, response.clone()).catch(() => {});
+        if (ctx?.waitUntil) {
+          ctx.waitUntil(putPromise);
+        }
+      }
+      return response;
+    }
+
+    const fetchSpaIndexHtml = () =>
+      env.ASSETS.fetch(new Request(`${url.origin}/index.html`, { method: 'GET' }));
 
     // Harden the private /smstoreadmin route with strict no-cache & noindex headers
     if (lowerPath === '/smstoreadmin' || lowerPath.startsWith('/smstoreadmin/')) {
+      const spaResponse = await fetchSpaIndexHtml();
+      const headers = new Headers(spaResponse.headers);
       for (const [key, value] of Object.entries(SECURE_ADMIN_PAGE_HEADERS)) {
+        headers.set(key, value);
+      }
+      return new Response(spaResponse.body, {
+        status: 200,
+        headers,
+      });
+    }
+
+    const normalizedPath = lowerPath.replace(/\/+$/, '') || '/';
+    const rawPath = url.pathname.replace(/\/+$/, '') || '/';
+    const hasSearchQuery = Boolean((url.searchParams.get('q') || '').trim());
+
+    // Stationery shop listing (edge-injected meta + BreadcrumbList JSON-LD)
+    if (normalizedPath === '/stationery') {
+      const spaResponse = await fetchSpaIndexHtml();
+      const headers = new Headers(spaResponse.headers);
+      for (const [key, value] of Object.entries(PUBLIC_SECURITY_HEADERS)) {
+        headers.set(key, value);
+      }
+      headers.set('Content-Type', 'text/html; charset=utf-8');
+      headers.delete('Content-Length');
+      const html = await spaResponse.text();
+      const injected = injectHeadMeta(html, {
+        title: 'Stationery & Gift Shop | Santhoshi Matha Store',
+        description:
+          'Browse pens, notebooks, school supplies, art materials, office essentials, and gifts at Santhoshi Matha Store in Lalakamagam, Odisha.',
+        canonical: `${SITE_ORIGIN}/stationery`,
+        robots: hasSearchQuery ? 'noindex, follow' : 'index, follow, max-image-preview:large',
+        jsonLdGraph: [
+          buildBreadcrumbJsonLd([
+            { name: 'Home', path: '/' },
+            { name: 'Stationery Shop', path: '/stationery' },
+          ]),
+        ],
+      });
+      return new Response(injected, { status: 200, headers });
+    }
+
+    // Category SEO route
+    const catMatch = rawPath.match(/^\/stationery\/category\/([^/]+)$/i);
+    if (catMatch) {
+      const spaResponse = await fetchSpaIndexHtml();
+      const headers = new Headers(spaResponse.headers);
+      for (const [key, value] of Object.entries(PUBLIC_SECURITY_HEADERS)) {
+        headers.set(key, value);
+      }
+      headers.set('Content-Type', 'text/html; charset=utf-8');
+      headers.delete('Content-Length');
+      const html = await spaResponse.text();
+      let products = null;
+      if (env.DB) {
+        try {
+          products = await listProducts(env);
+        } catch {
+          products = null;
+        }
+      }
+      const categories = products
+        ? [...new Set(products.map((p) => String(p.category || '').trim()).filter(Boolean))]
+        : [];
+      const matchedCat = products ? findCategoryBySeoSlug(categories, catMatch[1]) : null;
+      if (products && !matchedCat) {
+        headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+        headers.set('Cache-Control', 'no-store');
+        const notFoundHtml = injectHeadMeta(html, {
+          title: 'Category Not Found | Santhoshi Matha Store',
+          description: 'The requested product category could not be found.',
+          canonical: `${SITE_ORIGIN}${rawPath}`,
+          robots: 'noindex, nofollow, noarchive, nosnippet',
+        });
+        return new Response(notFoundHtml, { status: 404, headers });
+      }
+      const catLabel = matchedCat || decodeURIComponent(catMatch[1]).replace(/-/g, ' ');
+      const catSlug = getCategorySeoSlug(catLabel);
+      const injected = injectHeadMeta(html, {
+        title: `${catLabel} – Stationery | Santhoshi Matha Store`,
+        description: `Explore ${catLabel} items available at Santhoshi Matha Store in Lalakamagam, Odisha. View current prices, live offers, and stock availability.`,
+        canonical: `${SITE_ORIGIN}/stationery/category/${catSlug}`,
+        robots: hasSearchQuery ? 'noindex, follow' : 'index, follow, max-image-preview:large',
+        jsonLdGraph: [
+          buildBreadcrumbJsonLd([
+            { name: 'Home', path: '/' },
+            { name: 'Stationery Shop', path: '/stationery' },
+            { name: catLabel, path: `/stationery/category/${catSlug}` },
+          ]),
+        ],
+      });
+      return new Response(injected, { status: 200, headers });
+    }
+
+    // Product SEO route
+    const prodMatch = rawPath.match(/^\/stationery\/product\/([^/]+)$/i);
+    if (prodMatch) {
+      const spaResponse = await fetchSpaIndexHtml();
+      const headers = new Headers(spaResponse.headers);
+      for (const [key, value] of Object.entries(PUBLIC_SECURITY_HEADERS)) {
+        headers.set(key, value);
+      }
+      headers.set('Content-Type', 'text/html; charset=utf-8');
+      headers.delete('Content-Length');
+      const html = await spaResponse.text();
+      let products = null;
+      if (env.DB) {
+        try {
+          products = await listProducts(env);
+        } catch {
+          products = null;
+        }
+      }
+      const matchedProduct = products ? findProductBySeoSlug(products, prodMatch[1]) : null;
+      if (products && !matchedProduct) {
+        headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+        headers.set('Cache-Control', 'no-store');
+        const notFoundHtml = injectHeadMeta(html, {
+          title: 'Product Not Found | Santhoshi Matha Store',
+          description: 'The requested product could not be found.',
+          canonical: `${SITE_ORIGIN}${rawPath}`,
+          robots: 'noindex, nofollow, noarchive, nosnippet',
+        });
+        return new Response(notFoundHtml, { status: 404, headers });
+      }
+      if (matchedProduct) {
+        const prodSlug = getProductSeoSlug(matchedProduct);
+        const firstImg =
+          (Array.isArray(matchedProduct.image_urls) && matchedProduct.image_urls[0]) ||
+          matchedProduct.image_url ||
+          null;
+        const desc = (
+          String(matchedProduct.description || '').trim() ||
+          `Buy ${matchedProduct.name} (${matchedProduct.category}) at Santhoshi Matha Store in Lalakamagam, Odisha.`
+        ).slice(0, 158);
+        const injected = injectHeadMeta(html, {
+          title: `${matchedProduct.name} | Santhoshi Matha Store`,
+          description: desc,
+          canonical: `${SITE_ORIGIN}/stationery/product/${prodSlug}`,
+          robots: 'index, follow, max-image-preview:large',
+          ogType: 'product',
+          ogImage: toAbsoluteImageUrl(firstImg),
+          ogImageAlt: matchedProduct.name,
+          jsonLdGraph: [
+            buildBreadcrumbJsonLd([
+              { name: 'Home', path: '/' },
+              { name: 'Stationery Shop', path: '/stationery' },
+              {
+                name: matchedProduct.category,
+                path: `/stationery/category/${getCategorySeoSlug(matchedProduct.category)}`,
+              },
+              { name: matchedProduct.name, path: `/stationery/product/${prodSlug}` },
+            ]),
+            buildProductJsonLd(matchedProduct, Date.now()),
+          ],
+        });
+        return new Response(injected, { status: 200, headers });
+      }
+      return new Response(html, { status: 200, headers });
+    }
+
+    const assetResponse = await env.ASSETS.fetch(request);
+    const headers = new Headers(assetResponse.headers);
+
+    // Home page or genuine static asset matched
+    const contentType = headers.get('Content-Type') || '';
+    if (normalizedPath === '/' || normalizedPath === '/index.html') {
+      for (const [key, value] of Object.entries(PUBLIC_SECURITY_HEADERS)) {
         headers.set(key, value);
       }
       return new Response(assetResponse.body, {
@@ -1567,26 +2069,39 @@ export default {
       });
     }
 
-    // Add security headers to public HTML pages while preserving asset cache headers
-    const contentType = headers.get('Content-Type') || '';
-    if (contentType.includes('text/html')) {
-      for (const [key, value] of Object.entries(PUBLIC_SECURITY_HEADERS)) {
-        headers.set(key, value);
+    if (assetResponse.status !== 404 && !contentType.includes('text/html')) {
+      if (lowerPath.startsWith('/assets/')) {
+        if (lowerPath.match(/-[a-zA-Z0-9_-]{8,}\.(js|css)$/)) {
+          headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+        } else {
+          headers.set('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+        }
+        headers.set('X-Content-Type-Options', 'nosniff');
       }
-    } else if (lowerPath.startsWith('/assets/')) {
-      // Immutable cache for hashed bundles and versioned static images
-      if (lowerPath.match(/-[a-zA-Z0-9_-]{8,}\.(js|css)$/)) {
-        headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-      } else {
-        headers.set('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
-      }
-      headers.set('X-Content-Type-Options', 'nosniff');
+      return new Response(assetResponse.body, {
+        status: assetResponse.status,
+        statusText: assetResponse.statusText,
+        headers,
+      });
     }
 
-    return new Response(assetResponse.body, {
-      status: assetResponse.status,
-      statusText: assetResponse.statusText,
-      headers,
+    // Any unknown path -> serve SPA 404 page with genuine HTTP 404 status and noindex
+    const spaResponse = await fetchSpaIndexHtml();
+    const notFoundHeaders = new Headers(spaResponse.headers);
+    for (const [key, value] of Object.entries(PUBLIC_SECURITY_HEADERS)) {
+      notFoundHeaders.set(key, value);
+    }
+    notFoundHeaders.set('Content-Type', 'text/html; charset=utf-8');
+    notFoundHeaders.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    notFoundHeaders.set('Cache-Control', 'no-store');
+    notFoundHeaders.delete('Content-Length');
+    const html = await spaResponse.text();
+    const notFoundHtml = injectHeadMeta(html, {
+      title: 'Page Not Found | Santhoshi Matha Store',
+      description: 'The requested page could not be found on Santhoshi Matha Store.',
+      canonical: `${SITE_ORIGIN}${rawPath}`,
+      robots: 'noindex, nofollow, noarchive, nosnippet',
     });
+    return new Response(notFoundHtml, { status: 404, headers: notFoundHeaders });
   },
 };

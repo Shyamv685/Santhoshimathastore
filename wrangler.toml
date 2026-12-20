@@ -8,7 +8,8 @@ command = "npm run build"
 [assets]
 directory = "./dist"
 binding = "ASSETS"
-not_found_handling = "single-page-application"
+not_found_handling = "none"
+run_worker_first = ["/sitemap.xml", "/api/*", "/admin", "/admin/*", "/smstoreadmin", "/smstoreadmin/*"]
 
 # Required: Cloudflare D1 Database for stationery products, drafts, history, and admin sessions.
 [[d1_databases]]

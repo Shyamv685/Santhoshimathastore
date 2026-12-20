@@ -3,3 +3,5 @@ Allow: /
 Disallow: /smstoreadmin
 Disallow: /admin
 Disallow: /api/
+
+Sitemap: https://santhoshimathastore.smstore.workers.dev/sitemap.xml

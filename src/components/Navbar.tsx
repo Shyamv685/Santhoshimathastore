@@ -70,7 +70,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, onNavigate }) => {
       <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:h-[72px] sm:gap-6 sm:px-6 lg:px-8">
         {/* Brand */}
         <a
-          href="#home"
+          href="/"
           onClick={(e) => handleLinkClick(e, 'home', 'home')}
           className="flex min-w-0 shrink items-center gap-2.5 text-[#082b70] transition-opacity duration-150 hover:opacity-90 active:scale-[0.99] focus-visible:rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1455b8]"
         >

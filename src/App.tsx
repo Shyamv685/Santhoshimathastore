@@ -9,6 +9,11 @@ import {
   type BackendStatus,
 } from './utils/cloudflareApi';
 import {
+  HOME_SEO,
+  applySeoMeta,
+  buildBreadcrumbJsonLd,
+} from './utils/seo';
+import {
   STORAGE_KEY,
   loadStoreState,
   saveStoreState,
@@ -29,7 +34,13 @@ type ViewRoute = AppRoute | 'notfound';
 function resolveRouteFromLocation(): ViewRoute {
   if (typeof window === 'undefined') return 'home';
   const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
-  if (path === '/stationery') return 'stationery';
+  if (
+    path === '/stationery' ||
+    path.startsWith('/stationery/category/') ||
+    path.startsWith('/stationery/product/')
+  ) {
+    return 'stationery';
+  }
   if (path === '/smstoreadmin') return 'admin';
   if (path === '/admin' || path.startsWith('/admin/')) return 'notfound';
   if (path === '/' || path === '/index.html') return 'home';
@@ -187,27 +198,28 @@ export function App() {
   }, [backend.mode, route, ensureBackendDetected, refreshCloudflareProducts]);
 
   useEffect(() => {
-    if (route === 'stationery') {
-      document.title = 'Stationery Shop | Santhoshi Matha Store';
-    } else if (route === 'admin') {
-      document.title = 'Stationery Admin | Santhoshi Matha Store';
+    // StationeryPage manages dynamic metadata & JSON-LD for /stationery, category, and product URLs
+    if (route === 'admin') {
+      applySeoMeta({
+        title: 'Stationery Admin | Santhoshi Matha Store',
+        description: 'Private admin console for Santhoshi Matha Store.',
+        canonicalPath: '/smstoreadmin',
+        robots: 'noindex, nofollow, noarchive, nosnippet',
+      });
     } else if (route === 'notfound') {
-      document.title = 'Page Not Found | Santhoshi Matha Store';
-    } else {
-      document.title =
-        'Santhoshi Matha Store | Digital, Document, Printing & Stationery Services';
+      applySeoMeta({
+        title: 'Page Not Found | Santhoshi Matha Store',
+        description: 'The requested page could not be found on Santhoshi Matha Store.',
+        canonicalPath: typeof window !== 'undefined' ? window.location.pathname : '/404',
+        robots: 'noindex, nofollow, noarchive, nosnippet',
+      });
+    } else if (route === 'home') {
+      applySeoMeta({
+        ...HOME_SEO,
+        robots: 'index, follow, max-image-preview:large',
+        jsonLdGraph: [buildBreadcrumbJsonLd([{ name: 'Home', path: '/' }])],
+      });
     }
-
-    let robotsMeta = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
-    if (!robotsMeta) {
-      robotsMeta = document.createElement('meta');
-      robotsMeta.name = 'robots';
-      document.head.appendChild(robotsMeta);
-    }
-    robotsMeta.content =
-      route === 'admin' || route === 'notfound'
-        ? 'noindex, nofollow, noarchive, nosnippet'
-        : 'index, follow, max-image-preview:large';
 
     const ensureIconLink = (
       selector: string,

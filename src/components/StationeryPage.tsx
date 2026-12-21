@@ -543,13 +543,13 @@ export const StationeryPage: React.FC<StationeryPageProps> = ({ products }) => {
             <div className="absolute left-28 top-24 rotate-[34deg] text-5xl drop-shadow">
               ✏️
             </div>
-            <div className="absolute -bottom-1 -right-2 h-20 w-20 rotate-12 overflow-hidden rounded-full border-4 border-white bg-[#d9232e] shadow-md">
+            <div className="absolute -bottom-1 -right-2 h-20 w-20 rotate-6 overflow-hidden rounded-2xl border-2 border-white bg-white p-1 shadow-md ring-1 ring-slate-200/70">
               <img
                 src={STORE_INFO.logoUrl}
                 alt="Santhoshi Matha Store"
                 width={80}
                 height={80}
-                className="h-full w-full object-cover object-center"
+                className="h-full w-full object-contain object-center"
               />
             </div>
           </div>

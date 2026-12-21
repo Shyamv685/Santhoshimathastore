@@ -2,7 +2,7 @@ import type { StationeryProduct } from '../data/storeData';
 import { isOfferLive, normalizeProductImages } from './stationeryStore';
 
 export const SITE_ORIGIN = 'https://santhoshimathastore.smstore.workers.dev';
-export const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/assets/og-image.jpg`;
+export const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/assets/og-image.jpg?v=2`;
 
 export const HOME_SEO = {
   title: 'Santhoshi Matha Store – Digital, Printing & Stationery',

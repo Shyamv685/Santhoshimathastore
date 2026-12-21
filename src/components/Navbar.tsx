@@ -74,7 +74,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, onNavigate }) => {
           onClick={(e) => handleLinkClick(e, 'home', 'home')}
           className="flex min-w-0 shrink items-center gap-2.5 text-[#082b70] transition-opacity duration-150 hover:opacity-90 active:scale-[0.99] focus-visible:rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1455b8]"
         >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#d9232e] shadow-sm ring-1 ring-[#d9232e]/20 sm:h-11 sm:w-11">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white p-0.5 shadow-sm ring-1 ring-slate-200/80 sm:h-11 sm:w-11">
             {!logoError ? (
               <img
                 src={STORE_INFO.logoUrl}
@@ -82,10 +82,10 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, onNavigate }) => {
                 width={44}
                 height={44}
                 onError={() => setLogoError(true)}
-                className="h-full w-full object-cover object-center"
+                className="h-full w-full object-contain object-center"
               />
             ) : (
-              <span className="font-serif text-sm font-bold text-white sm:text-base">SM</span>
+              <span className="font-serif text-sm font-bold text-[#082b70] sm:text-base">SM</span>
             )}
           </span>
           <span className="truncate font-display text-[13px] font-extrabold tracking-tight text-[#082b70] min-[400px]:text-sm sm:text-base lg:text-[17px]">

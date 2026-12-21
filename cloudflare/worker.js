@@ -66,7 +66,7 @@ const PUBLIC_SECURITY_HEADERS = {
 };
 
 const SITE_ORIGIN = 'https://santhoshimathastore.smstore.workers.dev';
-const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/assets/og-image.jpg`;
+const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/assets/og-image.jpg?v=2`;
 const PUBLIC_PRODUCTS_CACHE_CONTROL = 'public, max-age=30, s-maxage=120, stale-while-revalidate=600';
 const SITEMAP_CACHE_CONTROL = 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';
 

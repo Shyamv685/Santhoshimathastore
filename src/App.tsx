@@ -239,10 +239,10 @@ export function App() {
       if (sizes) link.setAttribute('sizes', sizes);
     };
 
-    ensureIconLink('link[rel="icon"][sizes="32x32"]', 'icon', '/favicon-32x32.png?v=2', 'image/png', '32x32');
-    ensureIconLink('link[rel="icon"][sizes="192x192"]', 'icon', '/favicon-192x192.png?v=2', 'image/png', '192x192');
-    ensureIconLink('link[rel="shortcut icon"]', 'shortcut icon', '/favicon.ico?v=2', 'image/x-icon');
-    ensureIconLink('link[rel="apple-touch-icon"]', 'apple-touch-icon', '/apple-touch-icon.png?v=2', 'image/png', '180x180');
+    ensureIconLink('link[rel="icon"][sizes="32x32"]', 'icon', '/favicon-32x32.png?v=3', 'image/png', '32x32');
+    ensureIconLink('link[rel="icon"][sizes="192x192"]', 'icon', '/favicon-192x192.png?v=3', 'image/png', '192x192');
+    ensureIconLink('link[rel="shortcut icon"]', 'shortcut icon', '/favicon.ico?v=3', 'image/x-icon');
+    ensureIconLink('link[rel="apple-touch-icon"]', 'apple-touch-icon', '/apple-touch-icon.png?v=3', 'image/png', '180x180');
   }, [route]);
 
   return (

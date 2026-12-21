@@ -10,8 +10,8 @@ export const STORE_INFO = {
   address: 'Near Rankuda, Lalakamagam, Odisha-761004',
   addressFormatted: 'Near Rankuda, Lalakamagam, Odisha - 761004',
   locality: 'Lalakamagam',
-  logoUrl: '/assets/logo-256.webp?v=2',
-  faviconUrl: '/favicon-32x32.png?v=2',
+  logoUrl: '/assets/logo-256.webp?v=3',
+  faviconUrl: '/favicon-32x32.png?v=3',
   googleReviewUrl: 'https://g.page/r/CSO5oejGkzySEBM/review',
   mapsEmbedUrl:
     'https://www.google.com/maps?q=Santhoshi%20Matha%20Store%2C%20Near%20Rankuda%2C%20Lalakamagam%2C%20Odisha%20761004&output=embed',

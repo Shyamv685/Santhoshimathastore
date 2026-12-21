@@ -11,9 +11,9 @@ export const Footer: React.FC = () => {
           <img
             src={STORE_INFO.logoUrl}
             alt="Santhoshi Matha Store Logo"
-            width={28}
-            height={28}
-            className="h-7 w-7 shrink-0 rounded-lg bg-white p-0.5 object-contain object-center ring-1 ring-white/30"
+            width={40}
+            height={32}
+            className="h-8 w-10 shrink-0 rounded-lg bg-white p-0.5 object-contain object-center ring-1 ring-white/30"
           />
           <span>
             &copy; {year}{' '}

@@ -919,12 +919,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     return (
       <div className="grid min-h-screen place-items-center bg-[#f5f7fb] p-4 sm:p-8">
         <div className="flex flex-col items-center gap-3 text-center">
-          <div className="h-12 w-12 overflow-hidden rounded-xl bg-white p-0.5 shadow-sm ring-1 ring-slate-200">
+          <div className="h-14 w-[70px] overflow-hidden rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
             <img
               src={STORE_INFO.logoUrl}
               alt="Santhoshi Matha Store Logo"
-              width={48}
-              height={48}
+              width={70}
+              height={56}
               className="h-full w-full object-contain object-center"
             />
           </div>
@@ -948,12 +948,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         ) : (
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
             <div className="flex flex-col items-center text-center">
-              <div className="h-14 w-14 overflow-hidden rounded-xl bg-white p-0.5 shadow-sm ring-1 ring-slate-200">
+              <div className="h-20 w-24 overflow-hidden rounded-2xl bg-white p-1 shadow-sm ring-1 ring-slate-200">
                 <img
                   src={STORE_INFO.logoUrl}
                   alt="Santhoshi Matha Store Logo"
-                  width={56}
-                  height={56}
+                  width={96}
+                  height={76}
                   className="h-full w-full object-contain object-center"
                 />
               </div>
@@ -1124,12 +1124,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             }}
             className="flex min-w-0 items-center gap-2.5 text-white focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:gap-3"
           >
-            <span className="block h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-white p-0.5 shadow-sm ring-1 ring-white/30 sm:h-11 sm:w-11">
+            <span className="block h-11 w-[54px] shrink-0 overflow-hidden rounded-xl bg-white p-0.5 shadow-sm ring-1 ring-white/30 sm:h-12 sm:w-[60px]">
               <img
                 src={STORE_INFO.logoUrl}
                 alt="Santhoshi Matha Store Logo"
-                width={44}
-                height={44}
+                width={60}
+                height={48}
                 className="h-full w-full object-contain object-center"
               />
             </span>
